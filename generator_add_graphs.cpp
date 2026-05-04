@@ -43,11 +43,13 @@ std::atomic<bool> running = true;//включенность потоков дл�
 std::thread sensorsThread;//поток датчиков
 std::thread moduleThread;//поток модуля
 std::vector<double>* coeffs;//массив массивов точек
+std::string* patternNames;//массив массивов точек
 
 
 struct Module {
 	std::string id;
 	double sensors[DEFAULT_COUNT_OF_SENSORS][10];
+	std::string sensorsPatternName[DEFAULT_COUNT_OF_SENSORS];
 };
 
 Module module;
@@ -62,17 +64,20 @@ int sensorIndex[DEFAULT_COUNT_OF_SENSORS] = {0};//индексы датчико�
 
 void FillCoeffs() { // заполнение массива точек
 	coeffs = new std::vector<double>[allID.size()];//выделение памяти по количеству паттернов
-	std::string coeffsLines[DEFAULT_COUNT_OF_SENSORS]; //массив линий точек
-	std::string segments[DEFAULT_COUNT_OF_SENSORS];//массив сегментов
+	patternNames = new std::string[allID.size()];
+	std::string* coeffsLines = new std::string[allID.size()]; //массив линий точек
 	for (int i = 0; i < allID.size(); i++) {
 		coeffsLines[i] = doc.GetCell<std::string>("coeffs", allID[i]);//получение ячейки из колонки coeffs по названию паттерна
 		coeffsLines[i].erase(std::remove(coeffsLines[i].begin(), coeffsLines[i].end(), '['), coeffsLines[i].end());
 		coeffsLines[i].erase(std::remove(coeffsLines[i].begin(), coeffsLines[i].end(), ']'), coeffsLines[i].end());
 
+		std::string segment;
 		std::stringstream ss(coeffsLines[i]);
-		while (std::getline(ss, segments[i], ',')) {
-			coeffs[i].push_back(std::stod(segments[i]));
+		while (std::getline(ss, segment, ',')) {
+			coeffs[i].push_back(std::stod(segment));
 		}
+
+		patternNames[i] = doc.GetCell<std::string>("name", allID[i]);
 	}
 }
 
@@ -90,8 +95,12 @@ void SensorProcessing() {
 		tickCounts[i] = 0;
 		sensorIndex[i] = 0;
 
-		coeffsForSensors[i] = coeffs[countPatterns(gen)];
-
+		int idPattern = countPatterns(gen);
+		coeffsForSensors[i] = coeffs[idPattern];
+		{
+			std::lock_guard<std::mutex> lock(data_mtx);
+			module.sensorsPatternName[i] = patternNames[idPattern];
+		}
 		delays[i] = diff(gen);
 	}
 
@@ -111,22 +120,26 @@ void SensorProcessing() {
 				continue;
 			}
 
-			if (!coeffsForSensors[i].empty() && sensorIndex[i] < 10) {
-				for (int j = 0; j < 10 && !coeffsForSensors[i].empty(); j++) {
-					{
-						std::lock_guard<std::mutex> lock(data_mtx);
-						module.sensors[i][sensorIndex[i]] = coeffsForSensors[i].front();
-					}
-					coeffsForSensors[i].erase(coeffsForSensors[i].begin());
-					sensorIndex[i]++;
-				}
+			if (sensorIndex[i] >= 10)
+				continue;
+
+			if (!coeffsForSensors[i].empty()) {
+				std::lock_guard<std::mutex> lock(data_mtx);
+				module.sensors[i][sensorIndex[i]] = coeffsForSensors[i].front();
+				coeffsForSensors[i].erase(coeffsForSensors[i].begin());
+				sensorIndex[i]++;
 			}
 			else if (coeffsForSensors[i].empty()) {
 				delays[i] = diff(gen);
-
-				coeffsForSensors[i] = coeffs[countPatterns(gen)];
+				int idPattern = countPatterns(gen);
+				coeffsForSensors[i] = coeffs[idPattern];
+				{
+					std::lock_guard<std::mutex> lock(data_mtx);
+					module.sensorsPatternName[i] = patternNames[idPattern];
+				}
 			}
 		}
+		std::this_thread::sleep_for(std::chrono::milliseconds(10));
 	}
 }
 
@@ -135,21 +148,24 @@ void ModuleSender() {
 
 	while (running) {
 
+		Module snapshot = getSnapshot();
 		for (int i = 0; i < 10; i++) {
 			std::string allSensors = "";
 			for (int j = 0; j < 32; j++) {
 				allSensors += "AIN" + std::to_string(j + 1) + "=";
-				allSensors += std::to_string((int)(module.sensors[j][i] / 0.001)) + "i,";
-				{
-					std::lock_guard<std::mutex> lock(data_mtx);
-					sensorIndex[j] = 0;
-				}
+				allSensors += std::to_string((int)(snapshot.sensors[j][i] / 0.001)) + "i,";
 			}
 			allSensors.pop_back();
 			std::cout << allSensors << std::endl;
 
 		}
 		
+		for (int i = 0; i < 32; i++) {
+			{
+				std::lock_guard<std::mutex> lock(data_mtx);
+				sensorIndex[i] = 0;
+			}
+		}
 		std::this_thread::sleep_for(std::chrono::milliseconds(1000));
 	}
 }
@@ -208,7 +224,7 @@ int main(int argc, char* argv[])
 		QValueAxis* axisX = new QValueAxis;
 		QValueAxis* axisY = new QValueAxis;
 		//дефолтные значения длины/ширины
-		axisX->setRange(0, 100);
+		axisX->setRange(0, 1000);
 		axisY->setRange(0, 20);
 		//добавляем оси к чарту (отображает серии данных)
 		chart->addAxis(axisX, Qt::AlignBottom);
@@ -254,25 +270,34 @@ int main(int argc, char* argv[])
 
 		Module snapshot = getSnapshot();//получаем модуль
 
-		for (int chartIndex = 0; chartIndex < 8; chartIndex++) {
-			for (int i = 0; i < 4; i++) {
+		for (int k = 0; k < 10; k++) {
+			int currentX = x++;
+			for (int chartIndex = 0; chartIndex < 8; chartIndex++) {
+				for (int i = 0; i < 4; i++) {
 
-				int sensorIndex = chartIndex * 4 + i;
-				double value = snapshot.sensors[sensorIndex][x % 10]; //???
+					int sensorIndex = chartIndex * 4 + i;
+					double value = snapshot.sensors[sensorIndex][k]; //???
+					chartsSeries[chartIndex][i]->append(currentX, value);//устанавливаем новое значение
+					QString newName = QString("AIN%1 - %2")
+						.arg(sensorIndex + 1)
+						.arg(snapshot.sensorsPatternName[sensorIndex]);
 
-				chartsSeries[chartIndex][i]->append(x, value);//устанавливаем новое значение
 
-				if (chartsSeries[chartIndex][i]->count() > 100)//если выходит за границы поля
-					chartsSeries[chartIndex][i]->chart()->axisX()->setRange(x - 100, x);//при условии прокручивает ленту графика вперед
+					if (chartsSeries[chartIndex][i]->name() != newName)
+						chartsSeries[chartIndex][i]->setName(newName);
+
+					if (chartsSeries[chartIndex][i]->count() > 1000)//если выходит за границы поля
+						chartsSeries[chartIndex][i]->chart()->axisX()->setRange(x - 1000, x);//при условии прокручивает ленту графика вперед
+				}
 			}
 		}
-		x++;
 	});
 	timer->start(1000);
 
 	QObject::connect(&a, &QApplication::aboutToQuit, [&]() { //при выключении gui активируется
 		running = false;
 		delete[] coeffs;
+		delete[] patternNames;
 	});
 
 	int result = a.exec();//старт работы
