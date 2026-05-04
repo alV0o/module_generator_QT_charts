@@ -1,0 +1,8 @@
+# ninja log v6
+77	311	7995970708497086	generator_add_graphs_autogen/timestamp	e4c9ade6d6e62c09
+77	311	7995970708497086	D:/programming/generator_add_graphs/out/build/x64-debug/generator_add_graphs_autogen/mocs_compilation.cpp	e4c9ade6d6e62c09
+77	311	7995970708497086	generator_add_graphs_autogen/mocs_compilation.cpp	e4c9ade6d6e62c09
+313	5937	7995970710856307	CMakeFiles/generator_add_graphs.dir/generator_add_graphs.cpp.obj	e74f52eba9c09d27
+77	311	7995970708497086	D:/programming/generator_add_graphs/out/build/x64-debug/generator_add_graphs_autogen/timestamp	e4c9ade6d6e62c09
+5943	7644	7995970767151249	generator_add_graphs.exe	e03c909a7226a5f7
+283	409	7995811477008602	CMakeFiles/generator_add_graphs.dir/generator_add_graphs_autogen/mocs_compilation.cpp.obj	4c4fcb573c97832c

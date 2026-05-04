@@ -1,0 +1,5 @@
+D:/programming/generator_add_graphs/out/build/x64-debug/CMakeFiles/generator_add_graphs.dir
+D:/programming/generator_add_graphs/out/build/x64-debug/CMakeFiles/edit_cache.dir
+D:/programming/generator_add_graphs/out/build/x64-debug/CMakeFiles/rebuild_cache.dir
+D:/programming/generator_add_graphs/out/build/x64-debug/CMakeFiles/generator_add_graphs_autogen_timestamp_deps.dir
+D:/programming/generator_add_graphs/out/build/x64-debug/CMakeFiles/generator_add_graphs_autogen.dir
